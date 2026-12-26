@@ -25,7 +25,9 @@ TEST(Unit, JsonRoundTripAndRejection) {
         CHECK(!Json::parse(bad, out, err));
     const std::string control = std::string("\"a\n b\"");
     CHECK(!Json::parse(control, out, err));
-    CHECK(Json::parse(R"("\uD83D\uDE03")", out, err));
+    // Kept outside CHECK: MSVC rejects surrogate escapes in a stringized raw literal (C3850).
+    const std::string surrogatePair = R"("\uD83D\uDE03")";
+    CHECK(Json::parse(surrogatePair, out, err));
     CHECK(out.str() == "\xF0\x9F\x98\x83");
     CHECK(err.empty());
     Json unchanged(42);
