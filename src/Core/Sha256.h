@@ -7,6 +7,7 @@
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace sfim {
 
@@ -100,7 +101,7 @@ inline bool sha256File(const std::string& utf8Path, std::string& digest, uint64_
     std::ifstream in(path, std::ios::binary);
     if (!in) return false;
     Sha256 hash;
-    std::array<char, 1024 * 1024> buffer{};
+    std::vector<char> buffer(64 * 1024); // heap: Windows threads default to a 1 MiB stack
     uint64_t total = 0;
     while (in) {
         in.read(buffer.data(), static_cast<std::streamsize>(buffer.size()));
