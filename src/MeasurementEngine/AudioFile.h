@@ -17,6 +17,12 @@ using AudioLoader = std::function<bool(const std::string& utf8Path, AudioData&, 
 
 /** PCM 8/16/24/32 and float 32/64 WAV (incl. WAVE_FORMAT_EXTENSIBLE) and uncompressed AIFF. */
 bool loadWavOrAiff(const std::string& utf8Path, AudioData& out, std::string& error);
+/** Ogg Opus, decoded at 48 kHz. Fails with a message when built without Opus support. */
+bool loadOpus(const std::string& utf8Path, AudioData& out, std::string& error);
+/** True when the file is an Ogg stream carrying Opus. */
+bool isOpusFile(const std::string& utf8Path);
+/** Every format the core can decode itself: WAV, AIFF and Opus. */
+bool loadAudioFile(const std::string& utf8Path, AudioData& out, std::string& error);
 /** 32-bit float WAV, used for tests and offline comparison renders. */
 bool writeWav(const std::string& utf8Path, const AudioData& data, std::string& error);
 

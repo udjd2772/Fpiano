@@ -6,4 +6,8 @@ New-Item -ItemType Directory -Force dist/SFIM/Standalone, dist/SFIM/VST3 | Out-N
 Copy-Item "$BuildDir/SfimStandalone_artefacts/Release/SFIM Instrument.exe" dist/SFIM/Standalone/
 Copy-Item "$BuildDir/SfimPlugin_artefacts/Release/VST3/SFIM Instrument.vst3" dist/SFIM/VST3/ -Recurse
 Copy-Item LICENSE, README.md, docs/THIRD_PARTY.md, docs/FEATURE_MATRIX.md dist/SFIM/
+# BSD licences of the Opus libraries must accompany the binaries.
+foreach ($name in "ogg", "opus", "opusfile") {
+    Copy-Item "$BuildDir/_deps/$name-src/COPYING" "dist/SFIM/COPYING-$name.txt"
+}
 Compress-Archive dist/SFIM -DestinationPath dist/SFIM-windows-x64.zip

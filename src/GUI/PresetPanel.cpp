@@ -1,12 +1,13 @@
 #include "GUI/Panels.h"
+#include "GUI/Theme.h"
 
 namespace sfim {
 
 static juce::String fromUtf8(const std::string& s) { return juce::String::fromUTF8(s.c_str()); }
 
 PresetPanel::PresetPanel(Processor& p) : processor(p), list("presets", this) {
-    search.setTextToShowWhenEmpty("Search...", juce::Colours::grey);
-    newName.setTextToShowWhenEmpty("New name", juce::Colours::grey);
+    search.setTextToShowWhenEmpty("Search...", theme::muted);
+    newName.setTextToShowWhenEmpty("New name", theme::muted);
     search.onTextChange = [this] { refresh(); };
     category.onChange = [this] { refresh(); };
     favorites.onClick = [this] { refresh(); };
@@ -111,10 +112,10 @@ void PresetPanel::paintListBoxItem(int row, juce::Graphics& g, int w, int h, boo
     const auto& all = processor.presets().all();
     if (rows[size_t(row)] >= int(all.size())) return;
     const auto& e = all[size_t(rows[size_t(row)])];
-    if (isSelected) g.fillAll(juce::Colours::steelblue.withAlpha(0.6f));
-    g.setColour(juce::Colours::white);
+    if (isSelected) g.fillAll(theme::accent.withAlpha(0.28f));
+    g.setColour(theme::text);
     g.drawText(juce::String(e.favorite ? "* " : "  ") + fromUtf8(e.name), 8, 0, w - 220, h, juce::Justification::centredLeft);
-    g.setColour(juce::Colours::grey);
+    g.setColour(theme::muted);
     g.drawText(fromUtf8(e.category) + (e.builtIn ? " (built-in)" : ""), w - 210, 0, 200, h, juce::Justification::centredRight);
 }
 

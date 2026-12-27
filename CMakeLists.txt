@@ -11,6 +11,7 @@ option(SFIM_BUILD_APP "Build the JUCE Standalone application and VST3 plugin" ON
 option(SFIM_BUILD_TESTS "Build tests and benchmark" ON)
 option(SFIM_ENABLE_AVX2 "Build the AVX2 kernel (selected at runtime)" ON)
 option(SFIM_ASAN "Enable AddressSanitizer" OFF)
+option(SFIM_ENABLE_OPUS "Decode Ogg Opus sample libraries (downloads ogg, opus, opusfile)" ON)
 
 if(SFIM_ASAN)
     if(MSVC)
@@ -32,6 +33,7 @@ add_library(sfim_core STATIC
     src/VoiceManager/Voice.cpp
     src/SynthesisEngine/Engine.cpp
     src/MeasurementEngine/AudioFile.cpp
+    src/MeasurementEngine/OpusLoader.cpp
     src/MeasurementEngine/Mapping.cpp
     src/MeasurementEngine/Spectral.cpp
     src/MeasurementEngine/Analyzer.cpp
@@ -55,6 +57,12 @@ else()
     target_compile_options(sfim_core PRIVATE -Wall -Wextra)
 endif()
 
+if(SFIM_ENABLE_OPUS)
+    include(cmake/Codecs.cmake)
+    target_link_libraries(sfim_core PRIVATE sfim_opusfile)
+    target_compile_definitions(sfim_core PRIVATE SFIM_HAVE_OPUS=1)
+endif()
+
 if(SFIM_ENABLE_AVX2 AND CMAKE_SYSTEM_PROCESSOR MATCHES "(x86_64|AMD64|x64)")
     target_sources(sfim_core PRIVATE src/DSP/PartialKernelAvx2.cpp)
     target_compile_definitions(sfim_core PRIVATE SFIM_HAVE_AVX2_TU)
@@ -76,6 +84,10 @@ if(SFIM_BUILD_TESTS)
         tests/Measurement/MeasurementTests.cpp
         tests/Integration/PipelineTests.cpp)
     target_include_directories(sfim_tests PRIVATE tests)
+    target_compile_definitions(sfim_tests PRIVATE SFIM_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures")
+    if(SFIM_ENABLE_OPUS)
+        target_compile_definitions(sfim_tests PRIVATE SFIM_HAVE_OPUS=1)
+    endif()
     target_link_libraries(sfim_tests PRIVATE sfim_core)
     if(MSVC)
         target_compile_options(sfim_tests PRIVATE /utf-8 /bigobj)

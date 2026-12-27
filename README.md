@@ -43,10 +43,18 @@ Stage 6의 위상 추적 계측·장시간 합성 위상 보정은 [docs/STAGE6-
 Stage 9의 선택적 현 물리 보정 API와 프로파일 v5(현재 v9로 마이그레이션), 댐퍼 접촉/해제 스무딩은 [docs/STAGE9-PHYSICAL-CALIBRATION-DAMPERS.md](docs/STAGE9-PHYSICAL-CALIBRATION-DAMPERS.md)에 정리되어 있습니다. 현 길이·선밀도 등 실제 geometry 입력이 없으면 장력·유효 탄성률을 계산하지 않습니다. 물리 confidence는 통계적 확률이 아닌 휴리스틱 점수입니다. Stage 11에서 Measurement Studio의 per-key geometry CSV 가져오기 UI를 추가했습니다. Stage 12에서는 `.sfimdb` SHA-256 원본 식별, 데이터셋 병합, 반복 타건 정렬/통계, 커버리지 감사, 다중 지표 재합성 평가를 구현했습니다. Stage 14에서 교정된 임팩트 해머 FRF와 공간 센서 좌표를 `.sfimdb` v2에 저장하고 모달 형상을 추정합니다. `.sfimdb`는 분석 메타데이터/계측 FRF 아카이브이며 원본 PCM/힘 기록은 외부 파일로 유지됩니다.
 
 ## 사용
+창 높이는 600px로 고정이며 너비만 조절할 수 있습니다.
+
 - **Play**: 악기, 파라미터 15개, 폴리포니 64/128/256/384, MIDI 채널, 건반, 레벨 미터, CPU. Omni 모드의 주요 컨트롤러·노이즈·바디 공명·공명 현·FDN 리버브는 채널별로 분리됩니다. 사용자 프리셋을 불러오면 모든 채널의 기본 프로파일로 적용됩니다.
 - **16-Part Mixer**: 16개 채널별 128 GM-inspired 절차 패치 또는 사용자 프리셋, 레벨, 팬, 리버브 전송을 조절합니다. 프로그램·사용자 프로파일·믹서 값은 VST3 상태에 저장되도록 구현했습니다. Bank 0 이외는 현재 프로그램 0으로 대체됩니다. Stage 7의 각 부분음 3중 지수 감쇠 모델과 Stage 8의 RK4 해머 접촉·브리지 결합 현 정상모드 합성을 사용합니다. 계측 후보 조합은 사전 계산 및 복소 회전 누적으로 최적화했습니다. 128개 패치는 실제 GM 샘플/사운드폰트가 아니며, 절차 음색에 플럭 위치·어택 트랜지언트·보잉/패드 미세 변동 등 악기군별 여기 모델을 추가한 근사 음색입니다.
 - **Presets**: 검색·카테고리·즐겨찾기·복제·이름 변경·삭제·가져오기·내보내기.
-- **Measurement Studio**: 폴더 선택 → 매핑 확인·수정 → (선택) 현 geometry CSV 또는 교정된 임팩트 FRF CSV 가져오기 → Auto calibrate 및 Compare with original → Start → 품질/키·벨로시티 커버리지 보고서 → `.sfimdb` 저장, 기존 데이터셋 불러오기/병합 또는 프리셋 등록. 임팩트 FRF는 이미 힘 기준 SI 단위/N로 교정된 응답이어야 하며, 일반 PCM만으로 힘 기준 FRF를 복원하지 않습니다. 서로 다른 원본 녹음은 반복 타건으로 보존하며, 동일 SHA-256과 동일 매핑만 중복 제거.
+- **Measurement Studio**: 왼쪽의 1 소스 → 2 분석 설정 → 3 계측 → 4 저장 순서로 씁니다. 소스는 `Open folder...`(SFZ가 여러 개면 region이 가장 많은 것을 사용) 또는 `Open SFZ...`로 엽니다. 오른쪽 위에 단계·진행률·경과/남은 시간이, `Files`/`Activity`/`Log`/`Report` 탭에 파일별 상태, 스레드별 작업, 전체 로그, 품질 보고서가 표시됩니다. geometry CSV, 임팩트 FRF, 브리지 적합, 데이터셋 병합은 `Bridge and dataset` 탭에 있습니다. 임팩트 FRF는 이미 힘 기준 SI 단위/N로 교정된 응답이어야 하며, 일반 PCM만으로 힘 기준 FRF를 복원하지 않습니다. 서로 다른 원본 녹음은 반복 타건으로 보존하며, 동일 SHA-256과 동일 매핑만 중복 제거.
+
+### 계측 입력 형식
+WAV, AIFF, FLAC, Ogg Vorbis, Ogg Opus, MP3. SFZ는 `#include`, `#define`, 블록 주석, `default_path`, `note_offset`, `octave_offset`, `offset`, `end`를 처리합니다. SFZ는 **계측할 샘플의 매핑**으로 읽으며, 샘플을 그대로 재생하지는 않습니다. 루프, 필터, 엔벨로프 등 재생용 opcode는 무시합니다. 파일 하나는 10분까지 읽습니다.
+
+### 계측 로그
+`%APPDATA%\SFIM\logs\measurement-날짜-시간.log`(Linux는 `~/.config/SFIM/logs`)에 모든 줄이 시각과 함께 저장됩니다. `Log` 탭에서 전체 복사와 폴더 열기를 할 수 있습니다.
 - **Audio / MIDI** (Standalone): WASAPI Shared/Exclusive, Windows MME, 장치·샘플레이트·버퍼, MIDI 입력.
 
 ## 라이선스

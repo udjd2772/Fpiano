@@ -1,4 +1,5 @@
 #include "GUI/Panels.h"
+#include "GUI/Theme.h"
 
 namespace sfim {
 
@@ -8,11 +9,12 @@ void LevelMeter::push(float peak) {
 }
 
 void LevelMeter::paint(juce::Graphics& g) {
-    g.fillAll(juce::Colours::black);
+    g.setColour(theme::background);
+    g.fillRoundedRectangle(getLocalBounds().toFloat(), 3.0f);
     const float db = static_cast<float>(gainToDb(level));
     const float fill = juce::jlimit(0.0f, 1.0f, (db + 60.0f) / 60.0f);
     auto area = getLocalBounds().toFloat().reduced(1);
-    g.setColour(db > -1.5f ? juce::Colours::red : db > -12.0f ? juce::Colours::orange : juce::Colours::limegreen);
+    g.setColour(db > -1.5f ? theme::error : db > -12.0f ? theme::warning : theme::ok);
     g.fillRect(area.removeFromBottom(area.getHeight() * fill));
 }
 
@@ -87,13 +89,21 @@ void PlayPanel::timerCallback() {
       << (processor.getSampleRate() > 0 ? juce::String(processor.getSampleRate(), 0) + " Hz / " + juce::String(processor.getBlockSize()) : juce::String("stopped"))
       << "   MIDI " << (midiHold > 0 ? "* " : "- ")
       << juce::String::formatted("%02X %02X %02X", int(m & 255), int((m >> 8) & 255), int((m >> 16) & 255))
-      << "   Dropped " << processor.droppedMidiEventCount();
+      << "   Dropped " << juce::String(juce::int64(processor.droppedMidiEventCount()));
     status.setText(s, juce::dontSendNotification);
+}
+
+void PlayPanel::paint(juce::Graphics& g) {
+    g.fillAll(theme::background);
+    theme::card(g, headerArea);
+    theme::card(g, controlArea);
 }
 
 void PlayPanel::resized() {
     auto r = getLocalBounds().reduced(10);
-    auto top = r.removeFromTop(28);
+    headerArea = r.removeFromTop(72);
+    auto header = headerArea.reduced(10, 8);
+    auto top = header.removeFromTop(28);
     instrumentLabel.setBounds(top.removeFromLeft(80));
     instrument.setBounds(top.removeFromLeft(300));
     top.removeFromLeft(16);
@@ -103,10 +113,13 @@ void PlayPanel::resized() {
     channelLabel.setBounds(top.removeFromLeft(60));
     channel.setBounds(top.removeFromLeft(80));
     panic.setBounds(top.removeFromRight(70));
-    status.setBounds(r.removeFromTop(28));
-    keys.setBounds(r.removeFromBottom(110));
+    status.setBounds(header);
+    r.removeFromTop(8);
+    keys.setBounds(r.removeFromBottom(100));
     keys.setKeyWidth(std::max(10.0f, float(keys.getWidth()) / 52.0f));
     r.removeFromBottom(8);
+    controlArea = r;
+    r = r.reduced(10, 8);
     auto meters = r.removeFromRight(40);
     meterL.setBounds(meters.removeFromLeft(18));
     meters.removeFromLeft(4);

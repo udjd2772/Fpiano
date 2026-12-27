@@ -2,3 +2,7 @@
 *.ps1 text eol=crlf
 *.wav binary
 *.zip binary
+*.flac binary
+*.ogg binary
+*.opus binary
+*.mp3 binary

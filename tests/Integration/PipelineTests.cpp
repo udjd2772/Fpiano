@@ -259,3 +259,36 @@ TEST(Integration, RepeatedTakesAreRobustlyAggregatedAndPreservedInDataset) {
     CHECK(data.repeatTakeStatistics()[0].takeCount == 3);
     std::filesystem::remove_all(lib);
 }
+
+TEST(Integration, MeasurementLogFileAndStatus) {
+    const auto dir = tempDir("job_log");
+    AudioData tone; tone.sampleRate = 48000; tone.channels.assign(1, std::vector<float>(48000));
+    for (size_t i = 0; i < 48000; ++i)
+        tone.channels[0][i] = float(0.5 * std::exp(-2.0 * double(i) / 48000.0) * std::sin(2.0 * kPi * 440.0 * double(i) / 48000.0));
+    std::string err;
+    CHECK(writeWav(dir + "/A4.wav", tone, err));
+    SampleRef good; good.path = dir + "/A4.wav"; good.midi = 69;
+    SampleRef bad; bad.path = dir + "/" + std::string(150, 'x') + "_missing.wav"; bad.midi = 60;
+    SampleRef outside = good; outside.offset = 1000000;
+
+    MeasurementJob job;
+    CHECK(job.status().stage == MeasurementStatus::Stage::Idle);
+    job.note("before the file is opened");
+    CHECK(job.setLogFile(dir + "/run.log", err));
+    AnalysisSettings settings; settings.threads = 1; settings.automaticCalibration = false;
+    CHECK(job.start({good, bad, outside}, settings, "Log test"));
+    job.wait();
+    const auto s = job.status();
+    CHECK(s.stage == MeasurementStatus::Stage::Completed);
+    CHECK(s.total == 3 && s.done == 3 && s.succeeded == 1 && s.failed == 2);
+    CHECK(s.elapsedSeconds >= 0);
+
+    std::ifstream in(dir + "/run.log", std::ios::binary);
+    const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    CHECK(text.find("before the file is opened") != std::string::npos);
+    CHECK(text.find(bad.path) != std::string::npos); // long paths are written in full
+    CHECK(text.find("outside the decoded audio") != std::string::npos);
+    CHECK(text.find("measurement completed: 1 ok, 2 failed") != std::string::npos);
+    const auto lines = job.logLines(0);
+    CHECK(lines.size() == size_t(std::count(text.begin(), text.end(), '\n')));
+}

@@ -3,28 +3,6 @@
 
 namespace sfim {
 
-AudioLoader makeJuceAudioLoader() {
-    return [](const std::string& path, AudioData& out, std::string& error) {
-        const juce::File file(juce::String::fromUTF8(path.c_str()));
-        juce::AudioFormatManager formats; // one per call: decoder threads stay independent
-        formats.registerBasicFormats();
-        std::unique_ptr<juce::AudioFormatReader> reader(formats.createReaderFor(file));
-        if (reader == nullptr) return loadWavOrAiff(path, out, error);
-        if (reader->numChannels < 1 || reader->numChannels > 32 || reader->lengthInSamples <= 0) {
-            error = "unsupported audio layout";
-            return false;
-        }
-        const int n = static_cast<int>(std::min<juce::int64>(reader->lengthInSamples, static_cast<juce::int64>(reader->sampleRate * 60)));
-        juce::AudioBuffer<float> buffer(static_cast<int>(reader->numChannels), n);
-        if (!reader->read(&buffer, 0, n, 0, true, true)) { error = "decode failed"; return false; }
-        out.sampleRate = reader->sampleRate;
-        out.channels.clear();
-        for (int c = 0; c < buffer.getNumChannels(); ++c)
-            out.channels.emplace_back(buffer.getReadPointer(c), buffer.getReadPointer(c) + n);
-        return true;
-    };
-}
-
 juce::AudioProcessorValueTreeState::ParameterLayout Processor::layout() {
     juce::AudioProcessorValueTreeState::ParameterLayout l;
     for (const auto& p : kParamInfo)

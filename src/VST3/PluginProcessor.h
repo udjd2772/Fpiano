@@ -2,6 +2,7 @@
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_audio_utils/juce_audio_utils.h>
+#include "Audio/JuceAudioLoader.h"
 #include "MeasurementEngine/MeasurementJob.h"
 #include "Presets/PresetLibrary.h"
 #include "SynthesisEngine/Engine.h"
@@ -9,7 +10,7 @@
 namespace sfim {
 
 /** Decodes FLAC/OGG (and anything JUCE knows) for the measurement engine. */
-AudioLoader makeJuceAudioLoader();
+
 
 /** The one audio processor shared by the VST3 plugin and the Standalone app. */
 class Processor : public juce::AudioProcessor, private juce::Timer {

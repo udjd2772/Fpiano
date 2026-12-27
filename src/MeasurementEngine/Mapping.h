@@ -12,6 +12,8 @@ struct SampleRef {
     bool release = false;      ///< key-off sample
     bool pedal = false;        ///< pedal noise sample
     std::string mic;           ///< microphone/perspective tag, if detected
+    long long offset = 0;      ///< first frame to analyse (SFZ offset)
+    long long end = -1;        ///< last frame to analyse, inclusive (SFZ end); -1 = whole file
 };
 
 /** "C4", "F#3", "Bb-1" (C4 = 60). Returns -1 if not a note name. */
@@ -20,7 +22,7 @@ int parseNoteName(const std::string& token);
 SampleRef mappingFromFileName(const std::string& path);
 /** Reads regions of an SFZ file (global/master/group inheritance, default_path). */
 bool parseSfz(const std::string& sfzPath, std::vector<SampleRef>& out, std::vector<std::string>& warnings, std::string& error);
-/** Recursively finds audio files; uses SFZ files when present, file names otherwise. */
+/** Recursively finds audio files; uses the SFZ file with the most regions when present, file names otherwise. */
 bool scanLibrary(const std::string& directory, std::vector<SampleRef>& out, std::vector<std::string>& warnings, std::string& error);
 /** Narrows "v1, v2, v3..." layer indices into velocity ranges per key. */
 void assignLayerRanges(std::vector<SampleRef>& samples);

@@ -20,11 +20,13 @@ class PlayPanel : public juce::Component, private juce::Timer {
 public:
     explicit PlayPanel(Processor&);
     void resized() override;
+    void paint(juce::Graphics&) override;
 private:
     void timerCallback() override;
     void refreshInstruments();
 
     Processor& processor;
+    juce::Rectangle<int> headerArea, controlArea;
     juce::ComboBox instrument, polyphony, channel;
     juce::Label instrumentLabel, polyphonyLabel, channelLabel, status;
     std::array<juce::Slider, kNumParams> knobs;
@@ -87,37 +89,58 @@ private:
     std::unique_ptr<juce::FileChooser> chooser;
 };
 
-/** Measurement Studio: deliberately separate from the performance screen. */
+/** Measurement Studio: a numbered workflow on the left, progress and results on the right. */
 class MeasurementPanel : public juce::Component, private juce::TableListBoxModel, private juce::Timer {
 public:
     explicit MeasurementPanel(Processor&);
     void resized() override;
+    void paint(juce::Graphics&) override;
+    enum Page { Files = 0, Activity, Log, Report, Advanced, kPages };
+    void showPage(Page);
 private:
     int getNumRows() override { return int(samples.size()); }
     void paintRowBackground(juce::Graphics&, int row, int w, int h, bool selected) override;
     void paintCell(juce::Graphics&, int row, int column, int w, int h, bool selected) override;
+    juce::String getCellTooltip(int row, int column) override;
     void selectedRowsChanged(int lastRow) override;
     void timerCallback() override;
     void chooseFolder();
+    void chooseSfz();
+    void adoptLibrary(const juce::String& source, const juce::String& name, bool ok,
+                      const std::vector<std::string>& warnings, const std::string& error);
     void applyMapping();
     void startMeasurement();
+    void say(const juce::String&);
+    void ensureLogFile();
+    void updateProgress(const MeasurementStatus&);
+    void updateSummary();
+    void fitFileColumn();
 
     Processor& processor;
     std::vector<SampleRef>& samples;
-    juce::TextButton choose{"Choose library folder..."}, apply{"Apply to selected"}, saveMap{"Save mapping..."},
-        loadMap{"Load mapping..."}, start{"Start"}, pause{"Pause"}, cancel{"Cancel"}, retry{"Retry failed"},
-        registerPreset{"Register preset"}, saveDataset{"Save dataset..."}, mergeDataset{"Load/merge dataset..."}, loadGeometry{"Load geometry CSV..."},
+    juce::TextButton choose{"Open folder..."}, chooseSfzButton{"Open SFZ..."}, apply{"Apply to selected"},
+        saveMap{"Save mapping..."}, loadMap{"Load mapping..."}, start{"Start measurement"}, pause{"Pause"},
+        cancel{"Cancel"}, retry{"Retry failed"}, registerPreset{"Register preset"}, saveDataset{"Save dataset..."},
+        mergeDataset{"Load / merge dataset..."}, loadGeometry{"Load geometry CSV..."},
         loadImpactFrf{"Load impact FRF CSV..."}, fitBridgeMobility{"Fit bridge mobility..."},
-        loadMultiPortFrf{"Load multi-port FRF..."}, fitCoupledBridge{"Fit coupled bridge..."};
-    juce::Label folder, nameLabel, mapLabel, optionLabel;
-    juce::TextEditor profileName, midiField, loField, hiField, rrField, log, report;
+        loadMultiPortFrf{"Load multi-port FRF..."}, fitCoupledBridge{"Fit coupled bridge..."},
+        copyLog{"Copy whole log"}, openLogFolder{"Open log folder"};
+    std::array<juce::TextButton, kPages> pageButtons;
+    Page page = Files;
+    juce::Label sourceSummary, nameLabel, resolutionLabel, secondsLabel, threadsLabel, headline, percent, detail,
+        current;
+    std::array<juce::Label, 6> advancedHelp;
+    juce::TextEditor profileName, midiField, loField, hiField, rrField, activity, log, report, logPath;
     juce::ToggleButton releaseToggle{"Release sample"}, stringed{"Piano string layout"},
         verify{"Compare with original"}, autoCalibrate{"Auto calibrate"};
     juce::ComboBox resolution, seconds, threads;
     juce::TableListBox table;
+    juce::Rectangle<int> sidebar, progressCard, pageCard;
+    std::array<int, 4> sectionTops{};
     double progress = 0;
     juce::ProgressBar bar{progress};
     bool wasRunning = false;
+    size_t shownLogLines = 0;
     std::unique_ptr<juce::FileChooser> chooser;
     std::shared_ptr<const StringGeometryDatabase> geometryDatabase;
     std::shared_ptr<InstrumentDataset> importedDataset;

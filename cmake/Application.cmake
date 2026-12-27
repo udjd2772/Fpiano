@@ -11,6 +11,7 @@ endif()
 
 set(SFIM_APP_SOURCES
     src/VST3/PluginProcessor.cpp
+    src/Audio/JuceAudioLoader.cpp
     src/GUI/Editor.cpp
     src/GUI/PlayPanel.cpp
     src/GUI/ChannelMixerPanel.cpp
@@ -23,7 +24,7 @@ set(SFIM_APP_DEFS
     JUCE_DISPLAY_SPLASH_SCREEN=0
     JUCE_USE_FLAC=1
     JUCE_USE_OGGVORBIS=1
-    JUCE_USE_MP3AUDIOFORMAT=0
+    JUCE_USE_MP3AUDIOFORMAT=1
     JUCE_WASAPI=1
     JUCE_DIRECTSOUND=0
     JUCE_ASIO=0)
@@ -60,4 +61,12 @@ target_compile_definitions(SfimStandalone PRIVATE ${SFIM_APP_DEFS}
 target_link_libraries(SfimStandalone PRIVATE ${SFIM_APP_LIBS} juce::juce_gui_extra)
 if(WIN32)
     target_link_libraries(SfimStandalone PRIVATE winmm avrt)
+endif()
+
+if(SFIM_BUILD_TESTS)
+    juce_add_console_app(SfimCodecTests)
+    target_sources(SfimCodecTests PRIVATE tests/CodecTests.cpp src/Audio/JuceAudioLoader.cpp)
+    target_compile_definitions(SfimCodecTests PRIVATE ${SFIM_APP_DEFS} SFIM_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures")
+    target_link_libraries(SfimCodecTests PRIVATE sfim_core juce::juce_audio_formats juce::juce_recommended_config_flags)
+    add_test(NAME CompressedFormats COMMAND SfimCodecTests)
 endif()

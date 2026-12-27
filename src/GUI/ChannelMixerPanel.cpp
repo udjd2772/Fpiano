@@ -1,4 +1,5 @@
 #include "GUI/Panels.h"
+#include "GUI/Theme.h"
 
 namespace sfim {
 
@@ -8,14 +9,15 @@ ChannelMixerPanel::ChannelMixerPanel(Processor& p) : processor(p) {
     headings[2].setText("PAN", juce::dontSendNotification);
     headings[3].setText("REVERB SEND", juce::dontSendNotification);
     for (auto& h : headings) {
-        h.setFont(juce::Font(11.0f, juce::Font::bold));
+        h.setFont(theme::font(11.5f, true));
+        h.setColour(juce::Label::textColourId, theme::accent);
         h.setJustificationType(juce::Justification::centredLeft);
         addAndMakeVisible(h);
     }
     message.setText("Each channel has an independent patch and mix strip. MIDI Program Change overrides the selected GM patch.",
                     juce::dontSendNotification);
     message.setJustificationType(juce::Justification::centredLeft);
-    message.setColour(juce::Label::textColourId, juce::Colours::lightgrey);
+    message.setColour(juce::Label::textColourId, theme::muted);
     addAndMakeVisible(message);
 
     for (int ch = 0; ch < 16; ++ch) {
@@ -119,14 +121,14 @@ void ChannelMixerPanel::timerCallback() {
 }
 
 void ChannelMixerPanel::paint(juce::Graphics& g) {
-    g.fillAll(juce::Colour(0xff171b22));
+    g.fillAll(theme::surface);
     auto area = getLocalBounds().reduced(10);
     area.removeFromTop(34);
     area.removeFromBottom(26);
     const int rowHeight = area.getHeight() / 16;
     for (int row = 0; row < 16; ++row) {
         if ((row & 1) == 0)
-            g.setColour(juce::Colour(0x182f3d50));
+            g.setColour(theme::raised.withAlpha(0.55f));
         else
             g.setColour(juce::Colour(0x08000000));
         g.fillRect(area.getX(), area.getY() + row * rowHeight, area.getWidth(), rowHeight);

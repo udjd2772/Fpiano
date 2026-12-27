@@ -211,3 +211,51 @@ TEST(Unit, Sha256MatchesKnownVectors) {
     CHECK(isSha256Hex(Sha256::digest("SFIM")));
     CHECK(!isSha256Hex("ABC"));
 }
+
+TEST(Unit, SfzPreprocessorSlicesAndOffsets) {
+    const auto dir = tempDir("sfz_pre");
+    std::filesystem::create_directories(dir + "/inc");
+    {
+        std::ofstream f(dir + "/inc/regions.sfz");
+        f << "<region> sample=$DIR/*take.wav key=$KEY offset=100 end=999 /* slice */\n"
+             "<region> sample=$DIR/*take.wav key=61 end=-1\n";
+    }
+    {
+        std::ofstream f(dir + "/main.sfz");
+        f << "\xEF\xBB\xBF/* header\n   comment */\n#define $DIR samples\n#define $KEY c4\n"
+             "<control> note_offset=2\n#include \"inc/regions.sfz\"\n";
+    }
+    std::vector<SampleRef> v; std::vector<std::string> w; std::string err;
+    CHECK(parseSfz(dir + "/main.sfz", v, w, err));
+    CHECK(v.size() == 1); // end=-1 disables the second region
+    if (v.size() == 1) {
+        CHECK(v[0].midi == 62);
+        CHECK(v[0].offset == 100); CHECK(v[0].end == 999);
+        CHECK(v[0].path.find("*take.wav") != std::string::npos);
+    }
+    CHECK(saveMappingCsv(dir + "/m.csv", v, err));
+    std::vector<SampleRef> back;
+    CHECK(loadMappingCsv(dir + "/m.csv", back, err));
+    CHECK(back.size() == 1 && back[0].offset == 100 && back[0].end == 999 && back[0].path == v[0].path);
+    { std::ofstream f(dir + "/old.csv"); f << "midi,lovel,hivel,rr,release,pedal,mic,path\n60,1,127,0,0,0,,a,b.wav\n"; }
+    CHECK(loadMappingCsv(dir + "/old.csv", back, err));
+    CHECK(back.size() == 1 && back[0].path == "a,b.wav" && back[0].end == -1);
+}
+
+#if SFIM_HAVE_OPUS
+TEST(Unit, OpusDecoding) {
+    const std::string path = std::string(SFIM_FIXTURE_DIR) + "/tone.opus";
+    AudioData a; std::string err;
+    CHECK(isOpusFile(path));
+    CHECK(loadAudioFile(path, a, err));
+    CHECK(a.sampleRate == 48000 && a.channels.size() == 2);
+    CHECK(a.frames() > 14000 && a.frames() < 15000); // 0.3 s
+    float peak = 0;
+    for (const float v : a.channels.empty() ? std::vector<float>{} : a.channels[0]) peak = std::max(peak, std::abs(v));
+    CHECK(peak > 0.3f && peak < 0.7f);
+    const auto dir = tempDir("opus_bad");
+    { std::ofstream f(dir + "/bad.opus", std::ios::binary); f << "OggS" << std::string(24, '\0') << "OpusHead" << std::string(64, 'x'); }
+    CHECK(!loadAudioFile(dir + "/bad.opus", a, err));
+    CHECK(!err.empty());
+}
+#endif

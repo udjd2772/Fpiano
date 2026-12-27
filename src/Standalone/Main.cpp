@@ -9,6 +9,8 @@ class SettingsPanel : public juce::Component, private juce::Timer {
 public:
     SettingsPanel(juce::AudioDeviceManager& m, juce::PropertiesFile& s)
         : manager(m), settings(s), selector(m, 0, 0, 2, 2, true, false, true, false) {
+        viewport.setViewedComponent(&selector, false);
+        viewport.setScrollBarsShown(true, false);
         format.addItemList({"16-bit PCM", "24-bit PCM", "32-bit float"}, 1);
         format.setSelectedId(settings.getIntValue("mmeFormat", 1), juce::dontSendNotification);
         format.onChange = [this] {
@@ -23,7 +25,7 @@ public:
             for (auto* type : manager.getAvailableDeviceTypes()) type->scanForDevices();
             selector.resized();
         };
-        for (auto* c : std::initializer_list<juce::Component*>{&selector, &format, &formatLabel, &rescan, &status})
+        for (auto* c : std::initializer_list<juce::Component*>{&viewport, &format, &formatLabel, &rescan, &status})
             addAndMakeVisible(c);
         startTimerHz(2);
     }
@@ -34,7 +36,9 @@ public:
         formatLabel.setBounds(row.removeFromLeft(140));
         format.setBounds(row.removeFromLeft(160));
         rescan.setBounds(row.removeFromRight(140));
-        selector.setBounds(r);
+        viewport.setBounds(r);
+        // The selector chooses its own height; the viewport scrolls when it is taller than the tab.
+        selector.setSize(juce::jmax(200, r.getWidth() - viewport.getScrollBarThickness()), selector.getHeight() > 0 ? selector.getHeight() : r.getHeight());
     }
 private:
     void timerCallback() override {
@@ -49,6 +53,7 @@ private:
     juce::AudioDeviceManager& manager;
     juce::PropertiesFile& settings;
     juce::AudioDeviceSelectorComponent selector;
+    juce::Viewport viewport;
     juce::ComboBox format;
     juce::Label formatLabel, status;
     juce::TextButton rescan{"Rescan devices"};
@@ -77,10 +82,11 @@ private:
 class MainWindow : public juce::DocumentWindow {
 public:
     explicit MainWindow(juce::Component* content)
-        : DocumentWindow("SFIM Instrument", juce::Colour(0xff20242b), DocumentWindow::allButtons) {
+        : DocumentWindow("SFIM Instrument", theme::background, DocumentWindow::minimiseButton | DocumentWindow::closeButton) {
         setUsingNativeTitleBar(true);
         setContentNonOwned(content, true);
         setResizable(true, false);
+        setResizeLimits(Editor::kMinWidth, getHeight(), Editor::kMaxWidth, getHeight());
         centreWithSize(getWidth(), getHeight());
         setVisible(true);
     }

@@ -11,6 +11,8 @@
 #include <cmath>
 #include <utility>
 #include <chrono>
+#include <ctime>
+#include <filesystem>
 
 namespace sfim {
 
@@ -129,7 +131,11 @@ bool MeasurementJob::start(std::vector<SampleRef> s, AnalysisSettings cfg, std::
     loader = std::move(l);
     {
         std::lock_guard lock(mutex);
-        measured.clear(); releases.clear(); pedals.clear(); noiseRecords.clear(); messages.clear(); failed.clear(); haveProfile = false;
+        measured.clear(); releases.clear(); pedals.clear(); noiseRecords.clear(); failed.clear(); haveProfile = false;
+    }
+    {
+        std::lock_guard lock(statusMutex);
+        fileStates.clear();
     }
     std::vector<size_t> all(samples.size());
     for (size_t i = 0; i < all.size(); ++i) all[i] = i;
@@ -158,21 +164,153 @@ void MeasurementJob::launch(std::vector<size_t> todo) {
     int n = settings.threads > 0 ? settings.threads : int(std::thread::hardware_concurrency()) - 1;
     n = std::clamp(n, 1, 32);
     alive.store(n);
-    log("measuring " + std::to_string(total) + " files on " + std::to_string(n) + " threads");
-    for (int i = 0; i < n; ++i) threads.emplace_back([this] { worker(); });
+    {
+        std::lock_guard lock(statusMutex);
+        stage = MeasurementStatus::Stage::Measuring;
+        assembling.clear();
+        succeededCount = failedInBatch = 0;
+        slots.assign(size_t(n), {});
+        fileStates.resize(samples.size(), FileState::None);
+        for (const size_t i : queue) fileStates[i] = FileState::Waiting;
+        started = Clock::now();
+        pausedTotal = {};
+    }
+    char text[320];
+    std::snprintf(text, sizeof text,
+        "=== measurement started: %zu files on %d threads | VQT %d bins/oct, up to %.0f s per file, calibration %s, compare %s ===",
+        total, n, settings.binsPerOctave, settings.maxSeconds, settings.automaticCalibration ? "on" : "off",
+        settings.verifier ? "on" : "off");
+    log("instrument: " + name);
+    log(text);
+    for (int i = 0; i < n; ++i) threads.emplace_back([this, i] { worker(size_t(i)); });
 }
 
-void MeasurementJob::pause(bool p) { { std::lock_guard lock(mutex); paused.store(p); } cv.notify_all(); }
-void MeasurementJob::cancel() { { std::lock_guard lock(mutex); cancelled.store(true); } cv.notify_all(); }
-void MeasurementJob::wait() { for (auto& t : threads) if (t.joinable()) t.join(); threads.clear(); }
-void MeasurementJob::log(const std::string& m) {
-    std::lock_guard lock(mutex);
-    if (messages.size() < 5000) messages.push_back(m);
+void MeasurementJob::pause(bool p) {
+    bool changed = false;
+    {
+        std::lock_guard lock(mutex);
+        changed = running.load() && paused.load() != p;
+        std::lock_guard status(statusMutex);
+        paused.store(p);
+        if (changed && p) pausedSince = Clock::now();
+        else if (changed) pausedTotal += Clock::now() - pausedSince;
+    }
+    if (changed) log(p ? "paused (files already being analysed will finish)" : "resumed");
+    cv.notify_all();
 }
-std::vector<std::string> MeasurementJob::takeLog() { std::lock_guard lock(mutex); return std::exchange(messages, {}); }
+void MeasurementJob::cancel() {
+    bool first = false;
+    {
+        std::lock_guard lock(mutex);
+        first = running.load() && !cancelled.load();
+        cancelled.store(true);
+    }
+    if (first) log("cancel requested; waiting for files already being analysed");
+    cv.notify_all();
+}
+void MeasurementJob::wait() { for (auto& t : threads) if (t.joinable()) t.join(); threads.clear(); }
+
+void MeasurementJob::log(const std::string& m) {
+    const auto now = std::time(nullptr);
+    std::lock_guard lock(statusMutex);
+    char stamp[32] = {};
+    // localtime is not reentrant; every call is made under statusMutex.
+    if (const std::tm* local = std::localtime(&now)) std::strftime(stamp, sizeof stamp, "%H:%M:%S  ", local);
+    history.push_back(stamp + m);
+    if (logFile.is_open()) { logFile << history.back() << '\n'; logFile.flush(); }
+}
+std::vector<std::string> MeasurementJob::takeLog() {
+    std::lock_guard lock(statusMutex);
+    std::vector<std::string> out(history.begin() + ptrdiff_t(taken), history.end());
+    taken = history.size();
+    return out;
+}
+std::vector<std::string> MeasurementJob::logLines(size_t first) const {
+    std::lock_guard lock(statusMutex);
+    if (first >= history.size()) return {};
+    return {history.begin() + ptrdiff_t(first), history.end()};
+}
+bool MeasurementJob::setLogFile(const std::string& path, std::string& error) {
+    std::lock_guard lock(statusMutex);
+    std::ofstream file(std::filesystem::path(std::u8string(path.begin(), path.end())), std::ios::app | std::ios::binary);
+    if (!file) { error = "cannot write log file: " + path; return false; }
+    for (const auto& line : history) file << line << '\n';
+    file.flush();
+    logFile = std::move(file);
+    logPath = path;
+    return true;
+}
+std::string MeasurementJob::logFilePath() const { std::lock_guard lock(statusMutex); return logPath; }
 int MeasurementJob::failedCount() const { std::lock_guard lock(mutex); return int(failed.size()); }
 
-void MeasurementJob::worker() {
+void MeasurementJob::step(size_t slot, const std::string& file, const char* what) {
+    std::lock_guard lock(statusMutex);
+    if (slot >= slots.size()) return;
+    if (slots[slot].file != file) slots[slot].since = Clock::now();
+    slots[slot].file = file;
+    slots[slot].step = what;
+}
+void MeasurementJob::setFileState(size_t index, FileState state) {
+    std::lock_guard lock(statusMutex);
+    if (index < fileStates.size()) fileStates[index] = state;
+}
+MeasurementJob::FileState MeasurementJob::fileState(size_t index, const std::string& path, long long offset) const {
+    std::lock_guard lock(statusMutex);
+    if (index >= fileStates.size() || index >= samples.size() || samples[index].path != path || samples[index].offset != offset)
+        return FileState::None;
+    const auto state = fileStates[index];
+    // Files never reached by a cancelled run are not "waiting" any more.
+    return state == FileState::Waiting && stage == MeasurementStatus::Stage::Cancelled ? FileState::None : state;
+}
+void MeasurementJob::assemblyStep(const std::string& what) {
+    { std::lock_guard lock(statusMutex); stage = MeasurementStatus::Stage::Assembling; assembling = what; }
+    log("building profile: " + what);
+}
+double MeasurementJob::elapsedLocked() const {
+    if (stage == MeasurementStatus::Stage::Idle) return 0;
+    const bool active = stage == MeasurementStatus::Stage::Measuring || stage == MeasurementStatus::Stage::Assembling;
+    const auto now = !active ? finished : paused.load() ? pausedSince : Clock::now();
+    return std::max(0.0, std::chrono::duration<double>(now - started - pausedTotal).count());
+}
+void MeasurementJob::finish(MeasurementStatus::Stage result) {
+    char text[200];
+    {
+        std::lock_guard lock(statusMutex);
+        if (paused.load()) pausedTotal += Clock::now() - pausedSince;
+        paused.store(false);
+        stage = result;
+        finished = Clock::now();
+        const char* label = result == MeasurementStatus::Stage::Completed ? "completed"
+                            : result == MeasurementStatus::Stage::Cancelled ? "cancelled" : "failed";
+        std::snprintf(text, sizeof text, "=== measurement %s: %zu ok, %zu failed, %zu not processed, %.1f s ===",
+                      label, succeededCount, failedInBatch, total - std::min(total, succeededCount + failedInBatch),
+                      elapsedLocked());
+    }
+    log(text);
+}
+MeasurementStatus MeasurementJob::status() const {
+    std::lock_guard lock(statusMutex);
+    MeasurementStatus s;
+    s.stage = stage;
+    if (stage == MeasurementStatus::Stage::Idle) return s;
+    s.total = total;
+    s.done = succeededCount + failedInBatch;
+    s.succeeded = succeededCount;
+    s.failed = failedInBatch;
+    s.elapsedSeconds = elapsedLocked();
+    s.paused = paused.load();
+    s.cancelling = cancelled.load() && (stage == MeasurementStatus::Stage::Measuring);
+    s.assemblyStep = assembling;
+    if (stage == MeasurementStatus::Stage::Measuring) {
+        if (s.done > 0) s.remainingSeconds = s.elapsedSeconds / double(s.done) * double(s.total - s.done);
+        for (const auto& slot : slots)
+            s.workers.push_back({slot.file, slot.step,
+                                 slot.file.empty() ? 0.0 : std::chrono::duration<double>(Clock::now() - slot.since).count()});
+    }
+    return s;
+}
+
+void MeasurementJob::worker(size_t slot) {
     ScopedNoDenormals noDenormals;
     for (;;) {
         size_t index = 0;
@@ -183,17 +321,34 @@ void MeasurementJob::worker() {
             index = queue[next++];
         }
         const SampleRef& ref = samples[index];
+        setFileState(index, FileState::Running);
         std::string error;
+        std::string summary;
         bool ok = false;
+        const auto fileStarted = Clock::now();
         try {
             AudioData audio;
-            if (loader(ref.path, audio, error)) {
+            step(slot, ref.path, "decoding");
+            bool decoded = loader(ref.path, audio, error);
+            if (decoded && (ref.offset > 0 || ref.end >= 0)) { // SFZ offset/end: analyse only that slice
+                const auto frames = static_cast<long long>(audio.frames());
+                const long long first = std::max(0LL, ref.offset);
+                const long long last = ref.end >= 0 ? std::min(ref.end, frames - 1) : frames - 1;
+                if (first > last) { error = "SFZ offset/end lies outside the decoded audio"; decoded = false; }
+                else for (auto& channel : audio.channels) {
+                    channel.erase(channel.begin() + ptrdiff_t(last + 1), channel.end());
+                    channel.erase(channel.begin(), channel.begin() + ptrdiff_t(first));
+                }
+            }
+            if (decoded) {
+                step(slot, ref.path, "hashing source");
                 std::string sourceHash;
                 uint64_t sourceBytes = 0;
                 if (!sha256File(ref.path, sourceHash, &sourceBytes))
                     log(ref.path + ": source SHA-256 could not be calculated; portability identity unavailable");
                 if (ref.release || ref.pedal) {
                     NoiseMeasurement n;
+                    step(slot, ref.path, "analysing noise");
                     ok = analyzeNoise(audio, n, error);
                     if (ok) {
                         MeasuredNoiseRecord record;
@@ -203,12 +358,17 @@ void MeasurementJob::worker() {
                         record.sampleRate = int(std::lround(audio.sampleRate));
                         record.channels = int(audio.channels.size()); record.frames = audio.frames();
                         record.amplitude = n.amp; record.centreHz = n.hz; record.t60 = n.t60;
+                        char line[96];
+                        std::snprintf(line, sizeof line, "%s noise %.0f Hz, T60 %.2f s", ref.pedal ? "pedal" : "release",
+                                      double(n.hz), double(n.t60));
+                        summary = line;
                         std::lock_guard lock(mutex);
                         (ref.pedal ? pedals : releases).push_back(n);
                         noiseRecords.push_back(std::move(record));
                     }
                 } else {
                     SampleAnalysis a;
+                    step(slot, ref.path, "analysing note");
                     ok = analyzeNote(audio, ref, settings, a, error);
                     if (ok) {
                         a.sourceFile = ref.path; a.sourceSha256 = sourceHash; a.sourceSizeBytes = sourceBytes;
@@ -217,6 +377,7 @@ void MeasurementJob::worker() {
                         a.sampleRate = int(std::lround(audio.sampleRate));
                         a.sourceChannels = int(audio.channels.size()); a.sourceFrames = audio.frames();
                         if (settings.automaticCalibration) {
+                            step(slot, ref.path, "calibrating");
                             CalibrationSettings calibration;
                             calibration.passes = settings.calibrationPasses;
                             calibration.maxCorrectionDb = settings.calibrationMaxCorrectionDb;
@@ -237,11 +398,16 @@ void MeasurementJob::worker() {
                             }
                         }
                         if (settings.verifier) { // optional final resynthesis metric after calibration
+                            step(slot, ref.path, "comparing with original");
                             a.report.resynthesis = settings.verifier(audio, a.model);
                             if (a.report.resynthesis.compositeDb > 6.0f)
                                 a.report.warnings.push_back("multi-metric resynthesis error exceeds 6 dB (objective metric, not a listening test)");
                         }
-                        for (const auto& w : a.report.warnings) log(ref.path + ": " + w);
+                        for (const auto& w : a.report.warnings) log("warning: " + ref.path + ": " + w);
+                        char line[128];
+                        std::snprintf(line, sizeof line, "key %d, f0 %.2f Hz, %+.1f ct, confidence %.2f", a.report.midi,
+                                      double(a.report.f0), double(a.report.tuningCents), double(a.report.confidence));
+                        summary = line;
                         std::lock_guard lock(mutex);
                         measured.push_back(std::move(a));
                     }
@@ -252,24 +418,40 @@ void MeasurementJob::worker() {
             ok = false;
         }
         if (!ok) {
-            log("FAILED " + ref.path + ": " + error);
             std::lock_guard lock(mutex);
             failed.push_back(index);
         }
+        setFileState(index, ok ? FileState::Done : FileState::Failed);
+        size_t number = 0;
+        {
+            std::lock_guard lock(statusMutex);
+            ++(ok ? succeededCount : failedInBatch);
+            number = succeededCount + failedInBatch;
+            if (slot < slots.size()) slots[slot] = {};
+        }
+        char head[96];
+        std::snprintf(head, sizeof head, "[%zu/%zu] %s (%.1f s) ", number, total, ok ? "OK    " : "FAILED",
+                      std::chrono::duration<double>(Clock::now() - fileStarted).count());
+        log(head + ref.path + (ok ? " | " + summary : " | " + error));
         done.fetch_add(1);
     }
     if (alive.fetch_sub(1) == 1) {
-        if (!cancelled.load()) assemble();
-        else log("measurement cancelled");
+        if (cancelled.load()) finish(MeasurementStatus::Stage::Cancelled);
+        else {
+            assemble();
+            InstrumentProfile ignored;
+            finish(result(ignored) ? MeasurementStatus::Stage::Completed : MeasurementStatus::Stage::Failed);
+        }
         running.store(false);
     }
 }
 
 void MeasurementJob::assemble() {
+    assemblyStep("grouping repeated takes");
     std::lock_guard lock(mutex);
     haveProfile = false;
     qualityWarnings.clear();
-    if (measured.empty()) { messages.push_back("no note could be measured"); return; }
+    if (measured.empty()) { log("no note could be measured"); return; }
     std::sort(measured.begin(), measured.end(), [](const auto& a, const auto& b) {
         if (a.model.midi != b.model.midi) return a.model.midi < b.model.midi;
         if (a.model.velocity != b.model.velocity) return a.model.velocity < b.model.velocity;
@@ -347,6 +529,7 @@ void MeasurementJob::assemble() {
     if (layers.size() < 2) qualityWarnings.push_back("single velocity layer: dynamics come from the hammer model only");
     if (!failed.empty()) qualityWarnings.push_back(std::to_string(failed.size()) + " files could not be measured");
 
+    assemblyStep("estimating soundboard modes");
     // Soundboard/bridge modes: robustly aggregate residual peaks across distinct
     // MIDI keys, estimate -3 dB bandwidth (Q), and retain measured stereo radiation.
     // The 48-bin/octave grid is still a finite-resolution estimate; unresolved
@@ -476,12 +659,14 @@ void MeasurementJob::assemble() {
     }
     qualityWarnings.push_back("room reverberation is not measured; default space model used");
 
+    assemblyStep("validating profile");
     p.sortNotes();
     std::string error;
-    if (!p.validate(error)) { messages.push_back("profile rejected: " + error); return; }
+    if (!p.validate(error)) { log("profile rejected: " + error); return; }
     profile = std::move(p);
     haveProfile = true;
-    messages.push_back("profile ready: " + std::to_string(profile.notes.size()) + " note models");
+    for (const auto& w : qualityWarnings) log("note: " + w);
+    log("profile ready: " + std::to_string(profile.notes.size()) + " note models");
 }
 
 bool MeasurementJob::result(InstrumentProfile& out) const {
