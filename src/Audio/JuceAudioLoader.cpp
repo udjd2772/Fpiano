@@ -6,6 +6,7 @@ namespace sfim {
 
 AudioLoader makeJuceAudioLoader() {
     return [](const std::string& path, AudioData& out, std::string& error) {
+        if (isNcwFile(path)) return loadNcw(path, out, error);
         if (isOpusFile(path)) return loadOpus(path, out, error);
         const juce::File file(juce::String::fromUTF8(path.c_str()));
         juce::AudioFormatManager formats; // one per call: decoder threads stay independent

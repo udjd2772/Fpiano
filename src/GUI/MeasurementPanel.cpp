@@ -1,3 +1,4 @@
+#include "MeasurementEngine/Kontakt.h"
 #include "GUI/Panels.h"
 #include "GUI/Theme.h"
 #include <set>
@@ -34,7 +35,7 @@ MeasurementPanel::MeasurementPanel(Processor& p) : processor(p), samples(p.libra
     caption(resolutionLabel, "Bins / octave");
     caption(secondsLabel, "Seconds");
     caption(threadsLabel, "Threads");
-    caption(sourceSummary, "No samples loaded. WAV, AIFF, FLAC, OGG, Opus, MP3 and SFZ are supported.");
+    caption(sourceSummary, "No samples loaded. WAV, AIFF, NCW, FLAC, OGG, Opus, MP3, SFZ and unencrypted NKI.");
     sourceSummary.setJustificationType(juce::Justification::topLeft);
     sourceSummary.setMinimumHorizontalScale(1.0f);
     logPath.setReadOnly(true);
@@ -416,7 +417,7 @@ void MeasurementPanel::chooseFolder() {
 }
 
 void MeasurementPanel::chooseSfz() {
-    chooser = std::make_unique<juce::FileChooser>("Open an SFZ instrument", juce::File(), "*.sfz");
+    chooser = std::make_unique<juce::FileChooser>("Open an SFZ or Kontakt instrument", juce::File(), "*.sfz;*.nki");
     chooser->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
                          [this](const juce::FileChooser& fc) {
                              const auto file = fc.getResult();
@@ -424,7 +425,9 @@ void MeasurementPanel::chooseSfz() {
                              std::vector<std::string> warnings;
                              std::string error;
                              std::vector<SampleRef> found;
-                             const bool ok = parseSfz(file.getFullPathName().toStdString(), found, warnings, error);
+                             const auto chosen = file.getFullPathName().toStdString();
+                             const bool ok = file.hasFileExtension("nki") ? importKontakt(chosen, found, warnings, error)
+                                                                          : parseSfz(chosen, found, warnings, error);
                              if (ok) samples = std::move(found);
                              adoptLibrary(file.getFullPathName(), file.getFileNameWithoutExtension(), ok, warnings, error);
                          });
@@ -553,7 +556,7 @@ void MeasurementPanel::updateProgress(const MeasurementStatus& s) {
     switch (s.stage) {
         case Stage::Idle:
             title = "Ready";
-            info = samples.empty() ? "1. Open a sample folder or an SFZ file."
+            info = samples.empty() ? "1. Open a sample folder, an SFZ file or a Kontakt NKI."
                                    : juce::String(int(samples.size())) + " samples loaded. Check the mapping, then start.";
             break;
         case Stage::Measuring:

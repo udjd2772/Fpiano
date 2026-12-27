@@ -51,7 +51,23 @@ Stage 9의 선택적 현 물리 보정 API와 프로파일 v5(현재 v9로 마�
 - **Measurement Studio**: 왼쪽의 1 소스 → 2 분석 설정 → 3 계측 → 4 저장 순서로 씁니다. 소스는 `Open folder...`(SFZ가 여러 개면 region이 가장 많은 것을 사용) 또는 `Open SFZ...`로 엽니다. 오른쪽 위에 단계·진행률·경과/남은 시간이, `Files`/`Activity`/`Log`/`Report` 탭에 파일별 상태, 스레드별 작업, 전체 로그, 품질 보고서가 표시됩니다. geometry CSV, 임팩트 FRF, 브리지 적합, 데이터셋 병합은 `Bridge and dataset` 탭에 있습니다. 임팩트 FRF는 이미 힘 기준 SI 단위/N로 교정된 응답이어야 하며, 일반 PCM만으로 힘 기준 FRF를 복원하지 않습니다. 서로 다른 원본 녹음은 반복 타건으로 보존하며, 동일 SHA-256과 동일 매핑만 중복 제거.
 
 ### 계측 입력 형식
-WAV, AIFF, FLAC, Ogg Vorbis, Ogg Opus, MP3. SFZ는 `#include`, `#define`, 블록 주석, `default_path`, `note_offset`, `octave_offset`, `offset`, `end`를 처리합니다. SFZ는 **계측할 샘플의 매핑**으로 읽으며, 샘플을 그대로 재생하지는 않습니다. 루프, 필터, 엔벨로프 등 재생용 opcode는 무시합니다. 파일 하나는 10분까지 읽습니다.
+WAV, AIFF, NCW, FLAC, Ogg Vorbis, Ogg Opus, MP3. SFZ는 `#include`, `#define`, 블록 주석, `default_path`, `note_offset`, `octave_offset`, `offset`, `end`를 처리합니다. SFZ는 **계측할 샘플의 매핑**으로 읽으며, 샘플을 그대로 재생하지는 않습니다. 루프, 필터, 엔벨로프 등 재생용 opcode는 무시합니다. 파일 하나는 10분까지 읽습니다.
+
+### Kontakt
+
+**암호화되지 않은** Kontakt 샘플과 악기를 계측할 수 있습니다. `Open folder...`로 라이브러리 폴더를 열거나 `Open instrument...`로 `.nki`를 직접 엽니다.
+
+| 대상 | 상태 |
+|---|---|
+| NCW 샘플 (16/24/32-bit, float) | 지원. 공개 기준 WAV와 샘플 단위 일치 확인 (mid/side 블록은 실제 파일로 확인하지 못함) |
+| NKI, Kontakt 5~7 | 지원. Kontakt 6.7.1이 저장한 파일 1개로 확인 |
+| NKI, Kontakt 1~4 (XML) | 지원. 테스트용으로 만든 파일로만 확인 |
+| NKI, Kontakt 4.2 (바이너리) | 구현했으나 확인할 파일이 없어 미검증 |
+| 모노리스 (샘플 내장 NKI) | K5+ 형식은 테스트 파일로 확인, K2~4 형식은 미검증 |
+| NKM (멀티) | 미지원. 악기를 하나씩 여십시오 |
+| 암호화·정품 인증 라이브러리, NKX 보관 파일 | **지원하지 않음.** 보호를 해제하지 않습니다 |
+
+읽는 정보는 샘플 파일, 루트 키, 벨로시티 범위, 라운드 로빈, 릴리즈 트리거, 시작/끝 지점입니다. 음소거된 그룹은 제외합니다. 스크립트(KSP), 키스위치, 필터, 엔벨로프, 루프는 해석하지 않으므로 여러 아티큘레이션이 든 악기는 목록을 확인한 뒤 계측하십시오. 모노리스의 샘플은 시스템 임시 폴더의 `sfim-kontakt-cache`에 풀리며, 계측 후 지워도 됩니다. 라이브러리의 라이선스가 계측 결과의 사용을 허용하는지는 사용자가 확인해야 합니다.
 
 ### 계측 로그
 `%APPDATA%\SFIM\logs\measurement-날짜-시간.log`(Linux는 `~/.config/SFIM/logs`)에 모든 줄이 시각과 함께 저장됩니다. `Log` 탭에서 전체 복사와 폴더 열기를 할 수 있습니다.

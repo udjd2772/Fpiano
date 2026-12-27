@@ -21,7 +21,10 @@ bool loadWavOrAiff(const std::string& utf8Path, AudioData& out, std::string& err
 bool loadOpus(const std::string& utf8Path, AudioData& out, std::string& error);
 /** True when the file is an Ogg stream carrying Opus. */
 bool isOpusFile(const std::string& utf8Path);
-/** Every format the core can decode itself: WAV, AIFF and Opus. */
+/** Native Instruments NCW (unencrypted Kontakt sample compression). */
+bool loadNcw(const std::string& utf8Path, AudioData& out, std::string& error);
+bool isNcwFile(const std::string& utf8Path);
+/** Every format the core can decode itself: WAV, AIFF, NCW and Opus. */
 bool loadAudioFile(const std::string& utf8Path, AudioData& out, std::string& error);
 /** 32-bit float WAV, used for tests and offline comparison renders. */
 bool writeWav(const std::string& utf8Path, const AudioData& data, std::string& error);

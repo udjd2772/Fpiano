@@ -34,6 +34,8 @@ add_library(sfim_core STATIC
     src/SynthesisEngine/Engine.cpp
     src/MeasurementEngine/AudioFile.cpp
     src/MeasurementEngine/OpusLoader.cpp
+    src/MeasurementEngine/NcwLoader.cpp
+    src/MeasurementEngine/Kontakt.cpp
     src/MeasurementEngine/Mapping.cpp
     src/MeasurementEngine/Spectral.cpp
     src/MeasurementEngine/Analyzer.cpp
@@ -57,6 +59,9 @@ else()
     target_compile_options(sfim_core PRIVATE -Wall -Wextra)
 endif()
 
+include(cmake/Zlib.cmake)
+target_link_libraries(sfim_core PRIVATE sfim_zlib)
+
 if(SFIM_ENABLE_OPUS)
     include(cmake/Codecs.cmake)
     target_link_libraries(sfim_core PRIVATE sfim_opusfile)
@@ -79,6 +84,7 @@ if(SFIM_BUILD_TESTS)
         tests/TestMain.cpp
         tests/Unit/CoreTests.cpp
         tests/Unit/RegressionTests.cpp
+        tests/Unit/KontaktTests.cpp
         tests/DSP/DspTests.cpp
         tests/Synthesis/SynthesisTests.cpp
         tests/Measurement/MeasurementTests.cpp
@@ -88,11 +94,11 @@ if(SFIM_BUILD_TESTS)
     if(SFIM_ENABLE_OPUS)
         target_compile_definitions(sfim_tests PRIVATE SFIM_HAVE_OPUS=1)
     endif()
-    target_link_libraries(sfim_tests PRIVATE sfim_core)
+    target_link_libraries(sfim_tests PRIVATE sfim_core sfim_zlib)
     if(MSVC)
         target_compile_options(sfim_tests PRIVATE /utf-8 /bigobj)
     endif()
-    foreach(suite Unit Regression DSP Synthesis Measurement Integration)
+    foreach(suite Unit Regression DSP Synthesis Measurement Integration Kontakt)
         add_test(NAME ${suite} COMMAND sfim_tests ${suite})
         set_tests_properties(${suite} PROPERTIES TIMEOUT 3600)
     endforeach()

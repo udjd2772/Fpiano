@@ -10,4 +10,5 @@ Copy-Item LICENSE, README.md, docs/THIRD_PARTY.md, docs/FEATURE_MATRIX.md dist/S
 foreach ($name in "ogg", "opus", "opusfile") {
     Copy-Item "$BuildDir/_deps/$name-src/COPYING" "dist/SFIM/COPYING-$name.txt"
 }
+Copy-Item "$BuildDir/_deps/zlib-src/LICENSE" "dist/SFIM/COPYING-zlib.txt"
 Compress-Archive dist/SFIM -DestinationPath dist/SFIM-windows-x64.zip

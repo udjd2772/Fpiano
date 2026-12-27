@@ -6,3 +6,5 @@
 *.ogg binary
 *.opus binary
 *.mp3 binary
+*.ncw binary
+*.nki binary

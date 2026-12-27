@@ -118,7 +118,7 @@ private:
 
     Processor& processor;
     std::vector<SampleRef>& samples;
-    juce::TextButton choose{"Open folder..."}, chooseSfzButton{"Open SFZ..."}, apply{"Apply to selected"},
+    juce::TextButton choose{"Open folder..."}, chooseSfzButton{"Open instrument..."}, apply{"Apply to selected"},
         saveMap{"Save mapping..."}, loadMap{"Load mapping..."}, start{"Start measurement"}, pause{"Pause"},
         cancel{"Cancel"}, retry{"Retry failed"}, registerPreset{"Register preset"}, saveDataset{"Save dataset..."},
         mergeDataset{"Load / merge dataset..."}, loadGeometry{"Load geometry CSV..."},

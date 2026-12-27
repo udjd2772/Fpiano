@@ -75,6 +75,7 @@ bool loadOpus(const std::string& path, AudioData& out, std::string& error) {
 }
 
 bool loadAudioFile(const std::string& path, AudioData& out, std::string& error) {
+    if (isNcwFile(path)) return loadNcw(path, out, error);
     return isOpusFile(path) ? loadOpus(path, out, error) : loadWavOrAiff(path, out, error);
 }
 

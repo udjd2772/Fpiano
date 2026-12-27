@@ -1,4 +1,5 @@
 #include "MeasurementEngine/Mapping.h"
+#include "MeasurementEngine/Kontakt.h"
 #include <algorithm>
 #include <cctype>
 #include <filesystem>
@@ -24,7 +25,7 @@ int toInt(const std::string& s, int fallback) {
 bool isAudio(const fs::path& p) {
     const auto e = lower(str(p.extension()));
     return e == ".wav" || e == ".aif" || e == ".aiff" || e == ".aifc" || e == ".flac" || e == ".ogg"
-        || e == ".opus" || e == ".mp3";
+        || e == ".opus" || e == ".mp3" || e == ".ncw";
 }
 long long toFrame(const std::string& s, long long fallback) {
     if (s.empty() || s.size() > 15) return fallback;
@@ -258,16 +259,38 @@ bool scanLibrary(const std::string& directory, std::vector<SampleRef>& out, std:
     out.clear();
     std::error_code ec;
     if (!fs::is_directory(u8p(directory), ec)) { error = "not a folder: " + directory; return false; }
-    std::vector<fs::path> audio, sfz;
+    std::vector<fs::path> audio, sfz, nki;
     for (fs::recursive_directory_iterator it(u8p(directory), fs::directory_options::skip_permission_denied, ec), end;
          it != end && !ec; it.increment(ec)) {
         if (!it->is_regular_file(ec)) continue;
         if (isAudio(it->path())) audio.push_back(it->path());
         else if (lower(str(it->path().extension())) == ".sfz") sfz.push_back(it->path());
+        else if (lower(str(it->path().extension())) == ".nki") nki.push_back(it->path());
         if (audio.size() > 50000) { warnings.push_back("file limit reached (50000)"); break; }
     }
     std::sort(audio.begin(), audio.end());
     std::sort(sfz.begin(), sfz.end());
+    std::sort(nki.begin(), nki.end());
+    std::string kontaktError;
+    if (sfz.empty() && !nki.empty()) {
+        // As with SFZ variants, take the instrument with the most zones.
+        std::string chosen;
+        std::vector<std::string> chosenWarnings;
+        for (size_t i = 0; i < std::min<size_t>(nki.size(), 32); ++i) {
+            std::vector<SampleRef> zones;
+            std::vector<std::string> w;
+            if (importKontakt(str(nki[i]), zones, w, kontaktError) && zones.size() > out.size()) {
+                out = std::move(zones);
+                chosenWarnings = std::move(w);
+                chosen = str(nki[i].filename());
+            } else if (zones.empty() && warnings.size() < 16) warnings.push_back(kontaktError);
+        }
+        if (!out.empty()) {
+            if (nki.size() > 1) warnings.push_back(std::to_string(nki.size()) + " Kontakt instruments found; using " + chosen
+                                                   + " (open another one with 'Open instrument')");
+            warnings.insert(warnings.end(), chosenWarnings.begin(), chosenWarnings.end());
+        }
+    }
     if (!sfz.empty()) {
         // Libraries often ship several variants; the one with the most regions covers the most samples.
         std::string chosen, lastError;
@@ -285,11 +308,15 @@ bool scanLibrary(const std::string& directory, std::vector<SampleRef>& out, std:
         if (sfz.size() > 1) warnings.push_back(std::to_string(sfz.size()) + " SFZ files found; using " + chosen
                                                + " (open another one with 'Open SFZ')");
         warnings.insert(warnings.end(), chosenWarnings.begin(), chosenWarnings.end());
-    } else {
+    } else if (out.empty()) { // no instrument file could be read: map by file name
         for (const auto& p : audio) out.push_back(mappingFromFileName(str(p)));
         assignLayerRanges(out);
     }
-    if (out.empty()) { error = "no supported audio files (WAV, AIFF, FLAC, OGG, Opus, MP3, SFZ) found. Encrypted vendor formats cannot be read."; return false; }
+    if (out.empty()) {
+        error = !kontaktError.empty() ? kontaktError
+            : "no supported audio files (WAV, AIFF, NCW, FLAC, OGG, Opus, MP3, SFZ, NKI) found. Encrypted vendor formats cannot be read.";
+        return false;
+    }
     for (const auto& s : out)
         if (s.midi < 0 && !s.pedal) warnings.push_back("needs manual key mapping: " + str(u8p(s.path).filename()));
     return true;
